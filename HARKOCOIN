@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HarkoCoin (HRKC)</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --bg:#0b0b0d; --card:#15151a; --gold:#d4af37; --text:#f5f5f5; --muted:#9a9aa5; }
+    * { box-sizing:border-box; font-family:system-ui,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); padding-bottom:84px; }
+    .wrap { max-width:460px; margin:0 auto; padding:18px; }
+    .card { background:var(--card); border:1px solid rgba(212,175,55,.28); border-radius:16px; padding:16px; margin-bottom:14px; }
+    .gold { color:var(--gold); }
+    .badge { display:inline-block; font-size:11px; padding:4px 8px; border-radius:999px; background:rgba(212,175,55,.14); color:var(--gold); margin-top:6px; }
+    .tap-btn { width:185px; height:185px; border-radius:50%; margin:18px auto; display:flex; align-items:center; justify-content:center;
+      background:radial-gradient(circle at 30% 30%, #f3d46b, #9c7612); color:#111; font-weight:800; font-size:28px; border:4px solid var(--gold); cursor:pointer; }
+    .btn { width:100%; padding:12px; border-radius:12px; border:0; background:var(--gold); color:#111; font-weight:700; cursor:pointer; margin-bottom:8px; }
+    .btn-outline { width:100%; padding:12px; border-radius:12px; border:1px solid rgba(212,175,55,.55); background:transparent; color:var(--gold); font-weight:700; cursor:pointer; }
+    .btn:disabled { opacity:.45; cursor:not-allowed; }
+    .streak-grid { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin:12px 0 14px; }
+    .day-box { border:1px solid rgba(212,175,55,.25); border-radius:10px; padding:8px 4px; text-align:center; background:#101014; font-size:12px; }
+    .day-box.done { background:rgba(212,175,55,.22); border-color:var(--gold); color:var(--gold); font-weight:700; }
+    .day-box.today { outline:2px solid var(--gold); }
+    .nav { position:fixed; bottom:0; left:0; right:0; background:#101014; border-top:1px solid rgba(212,175,55,.25); display:grid; grid-template-columns:repeat(4,1fr); }
+    .nav button { background:none; border:0; color:var(--muted); padding:12px 4px; font-size:13px; cursor:pointer; }
+    .nav button.active { color:var(--gold); font-weight:700; }
+    .hidden { display:none; }
+    input { width:100%; padding:10px; border-radius:10px; border:1px solid #333; background:#0d0d10; color:#fff; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="gold" style="font-weight:800;font-size:20px;">HarkoCoin HRKC</div>
+      <div class="badge">Community points &amp; preview only</div>
+      <div style="color:var(--muted);font-size:13px;margin-top:8px;">Invited by: <span id="inviter">None</span></div>
+    </div>
+
+    <section id="tab-home" class="card" style="text-align:center;">
+      <div style="color:var(--muted);font-size:13px;">YOUR BALANCE</div>
+      <div id="balance" class="gold" style="font-size:36px;font-weight:800;">0 HRKC</div>
+      <button class="tap-btn" id="tapBtn">HRKC</button>
+      <div style="color:var(--muted);font-size:13px;">Energy: <span id="energy">500</span>/500</div>
+    </section>
+
+    <section id="tab-tasks" class="card hidden">
+      <h3 class="gold" style="margin-top:0;">30-Day Streak Tasks (Day 1 - 30)</h3>
+      <p style="margin:0 0 6px;font-size:14px;">Progress: <strong id="streak">0</strong> / 30 days</p>
+      <p style="margin:0 0 10px;font-size:12px;color:var(--muted);">Next reward: <strong id="nextReward">10 HRKC</strong></p>
+      <div class="streak-grid" id="streakGrid"></div>
+      <button class="btn" id="claimBtn">Claim Today's Streak</button>
+      <p id="claimMsg" style="font-size:12px;color:var(--gold);margin-top:8px;"></p>
+    </section>
+
+    <section id="tab-invite" class="card hidden">
+      <h3 class="gold" style="margin-top:0;">Invite Friends</h3>
+      <p style="font-size:13px;color:var(--muted);">Your Code: <strong id="myCode"></strong></p>
+      <input id="inviteLink" readonly />
+      <button class="btn" id="shareBtn">Share Bot Invite on Telegram</button>
+      <button class="btn-outline" id="copyBtn">Copy Bot Invite Link</button>
+      <p style="font-size:12px;color:var(--muted);margin-top:10px;">
+        Opens @Harko_Coin_Bot chat first so friends press Start before opening the app.
+      </p>
+    </section>
+
+    <section id="tab-wallet" class="card hidden">
+      <h3 class="gold" style="margin-top:0;">Wallet (Address Binding Only)</h3>
+      <p style="font-size:13px;color:var(--muted);">Never enter a 12/24-word seed phrase.</p>
+      <input id="tonAddr" placeholder="Enter TON / custom address (UQ... or EQ...)" />
+      <button class="btn" id="saveAddrBtn">Save Address</button>
+      <p id="addrStatus" style="font-size:13px;color:var(--gold);"></p>
+    </section>
+  </div>
+
+  <nav class="nav">
+    <button class="active" data-tab="home">Home</button>
+    <button data-tab="tasks">Tasks</button>
+    <button data-tab="invite">Invite</button>
+    <button data-tab="wallet">Wallet</button>
+  </nav>
+
+  <script>
+    const BOT_USERNAME = "Harko_Coin_Bot";
+    const tg = window.Telegram?.WebApp;
+    tg?.ready(); tg?.expand();
+
+    const params = new URLSearchParams(location.search);
+    const startParam = tg?.initDataUnsafe?.start_param || params.get("startapp") || params.get("start") || params.get("ref") || "";
+    if (startParam && !localStorage.getItem("hrkc_inviter")) {
+      localStorage.setItem("hrkc_inviter", startParam);
+    }
+
+    let myCode = localStorage.getItem("hrkc_code");
+    if (!myCode) {
+      const tgId = tg?.initDataUnsafe?.user?.id;
+      myCode = tgId ? `U${tgId}` : `HRKC-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      localStorage.setItem("hrkc_code", myCode);
+    }
+
+    const getInviteUrl = () => `https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(myCode)}`;
+
+    let balance = Number(localStorage.getItem("hrkc_bal") || 0);
+    let energy = Number(localStorage.getItem("hrkc_en") || 500);
+    let streak = Number(localStorage.getItem("hrkc_streak") || 0);
+    let lastClaim = localStorage.getItem("hrkc_claim") || "";
+
+    const dayReward = (day) => day === 30 ? 500 : day * 10;
+    const todayKey = () => new Date().toISOString().slice(0, 10);
+
+    const renderStreakGrid = () => {
+      const grid = document.getElementById("streakGrid");
+      grid.innerHTML = "";
+      const claimedToday = lastClaim === todayKey();
+      const nextDay = streak >= 30 ? 1 : streak + 1;
+
+      for (let d = 1; d <= 30; d++) {
+        const el = document.createElement("div");
+        el.className = "day-box";
+        if (d <= streak) el.classList.add("done");
+        if (!claimedToday && d === nextDay) el.classList.add("today");
+        el.innerHTML = `<div>D${d}</div><div style="font-size:10px;opacity:.8;">+${dayReward(d)}</div>`;
+        grid.appendChild(el);
+      }
+
+      const btn = document.getElementById("claimBtn");
+      const msg = document.getElementById("claimMsg");
+      document.getElementById("nextReward").textContent = `${dayReward(nextDay)} HRKC`;
+
+      if (claimedToday) {
+        btn.disabled = true;
+        btn.textContent = "Claimed Today";
+        msg.textContent = "Come back tomorrow for the next day.";
+      } else {
+        btn.disabled = false;
+        btn.textContent = `Claim Day ${nextDay} (+${dayReward(nextDay)} HRKC)`;
+        msg.textContent = "";
+      }
+    };
+
+    const render = () => {
+      document.getElementById("inviter").textContent = localStorage.getItem("hrkc_inviter") || "None";
+      document.getElementById("balance").textContent = `${balance} HRKC`;
+      document.getElementById("energy").textContent = energy;
+      document.getElementById("streak").textContent = streak;
+      document.getElementById("myCode").textContent = myCode;
+      document.getElementById("inviteLink").value = getInviteUrl();
+      const savedAddr = localStorage.getItem("hrkc_wallet") || "";
+      document.getElementById("tonAddr").value = savedAddr;
+      document.getElementById("addrStatus").textContent = savedAddr ? `Bound: ${savedAddr}` : "";
+      renderStreakGrid();
+    };
+
+    document.getElementById("tapBtn").onclick = () => {
+      if (energy <= 0) return;
+      balance += 1; energy -= 1;
+      localStorage.setItem("hrkc_bal", balance);
+      localStorage.setItem("hrkc_en", energy);
+      render();
+    };
+
+    setInterval(() => {
+      if (energy < 500) { energy = Math.min(500, energy + 1); localStorage.setItem("hrkc_en", energy); render(); }
+    }, 2000);
+
+    document.getElementById("claimBtn").onclick = () => {
+      const today = todayKey();
+      if (lastClaim === today) return;
+      const nextDay = streak >= 30 ? 1 : streak + 1;
+      const reward = dayReward(nextDay);
+      streak = nextDay;
+      balance += reward;
+      lastClaim = today;
+      localStorage.setItem("hrkc_streak", streak);
+      localStorage.setItem("hrkc_claim", lastClaim);
+      localStorage.setItem("hrkc_bal", balance);
+      render();
+    };
+
+    document.getElementById("shareBtn").onclick = () => {
+      const link = getInviteUrl();
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Join HarkoCoin (HRKC) on Telegram:")}`;
+      if (tg?.openTelegramLink) {
+        tg.openTelegramLink(shareUrl);
+      } else {
+        window.open(shareUrl, "_blank");
+      }
+    };
+
+    document.getElementById("copyBtn").onclick = async () => {
+      const link = getInviteUrl();
+      try { await navigator.clipboard?.writeText(link); } catch {}
+      alert("Copied: " + link);
+    };
+
+    document.getElementById("saveAddrBtn").onclick = () => {
+      const addr = document.getElementById("tonAddr").value.trim();
+      localStorage.setItem("hrkc_wallet", addr);
+      render();
+    };
+
+    document.querySelectorAll(".nav button").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["home","tasks","invite","wallet"].forEach(t => {
+          document.getElementById("tab-" + t).classList.toggle("hidden", t !== target);
+        });
+      };
+    });
+
+    render();
+  </script>
+</body>
+</html>
